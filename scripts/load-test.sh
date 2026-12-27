@@ -30,7 +30,9 @@ curl -sf -X POST "$G/api/eval/setup" -H 'content-type: application/json' \
   -d "{\"store_id\":\"s-load\",\"product_id\":\"$PRODUCT\",\"stock\":$STOCK,\"users\":$USERS}" \
   > load/results/users.json || { echo "eval setup failed (EVAL_HOOKS=true?)"; exit 1; }
 
-docker run --rm ${K6_NET[@]+"${K6_NET[@]}"} -v "$PWD/load:/load" -e GATEWAY="$K6_GATEWAY" \
+# --user: k6's image runs as an unprivileged user, which cannot write the summary
+# into load/results on a Linux server (Docker Desktop on a Mac ignores this).
+docker run --rm --user "$(id -u):$(id -g)" ${K6_NET[@]+"${K6_NET[@]}"} -v "$PWD/load:/load" -e GATEWAY="$K6_GATEWAY" \
   -e USERS=$USERS -e STOCK=$STOCK -e BROWSE_RPS=$BROWSE_RPS -e DURATION=$DURATION -e PRODUCT=$PRODUCT \
   grafana/k6:0.57.0 run --quiet /load/flash-sale.js || K6_EXIT=$?
 
