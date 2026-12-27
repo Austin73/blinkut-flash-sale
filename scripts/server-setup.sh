@@ -53,7 +53,9 @@ sudo docker compose exec -T inventory node dist/apps/inventory/src/seed.js >/dev
 sudo docker compose ps --format '   {{.Service}}: {{.Status}}'
 
 echo "== 4/4 check"
-curl -sf -o /dev/null http://localhost/readyz || { echo "FAIL: gateway not answering on port 80"; exit 1; }
+# The gateway's own port ("80", or "127.0.0.1:8080" when Caddy serves 80/443 in front).
+GW=$(grep '^GATEWAY_PORT=' .env | cut -d= -f2); GW=${GW##*:}
+curl -sf -o /dev/null "http://localhost:$GW/readyz" || { echo "FAIL: gateway not answering on port $GW"; exit 1; }
 # Public address from the cloud's metadata service: Google Cloud (external IP),
 # then AWS (public DNS name, IMDSv2). Each fails quietly elsewhere.
 ADDR=$(curl -sf -m 2 -H "Metadata-Flavor: Google" \
