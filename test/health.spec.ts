@@ -15,6 +15,7 @@ process.env.INVENTORY_URL = "http://127.0.0.1:1"; // required by checkout at sta
 process.env.PAYMENT_PROVIDER_URL = "http://127.0.0.1:1";
 process.env.WEBHOOK_URL = "http://127.0.0.1:1/hook"; // required by payment-mock
 process.env.PAYMENT_WEBHOOK_SECRET = "test";
+process.env.JWT_SECRET = "test"; // required by the gateway (never read from a developer's .env)
 
 // Each app must report exactly the dependencies it really has.
 const apps: [string, Type, string[]][] = [

@@ -2,6 +2,7 @@ import { Module } from "@nestjs/common";
 import { ConfigModule, ConfigService } from "@nestjs/config";
 import { JwtModule } from "@nestjs/jwt";
 import { EvalController } from "./eval.controller";
+import { RootController } from "./root.controller";
 import { HealthModule, RedisModule } from "@app/shared";
 
 // No PostgresModule: the gateway holds no data. Redis is for rate limits
@@ -21,6 +22,6 @@ import { HealthModule, RedisModule } from "@app/shared";
       }),
     }),
   ],
-  controllers: [EvalController],
+  controllers: [RootController, EvalController],
 })
 export class AppModule {}

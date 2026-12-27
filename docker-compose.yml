@@ -24,7 +24,9 @@ x-app: &app
     interval: 5s
     timeout: 3s
     retries: 3
-    start_period: 10s
+    # Failures in this window don't count. 60 s: on a 2-vCPU VM, 8 apps starting
+    # together after a build missed 10 s (a laptop is still healthy in seconds).
+    start_period: 60s
 
 services:
   postgres:

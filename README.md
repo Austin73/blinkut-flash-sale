@@ -7,26 +7,65 @@ A backend that sells a festival flash sale (20 hot products, 50,000 units, a spi
 - API: [docs/openapi.json](docs/openapi.json) (OpenAPI 3.1) · Events: [docs/events/](docs/events/README.md)
 - Load-test results: [load/README.md](load/README.md)
 
+## Live
+
+| What                                     | Link                                                  |
+| ---------------------------------------- | ----------------------------------------------------- |
+| API (base URL)                           | **http://34.71.57.108** (`GET /` lists the endpoints) |
+| Product list                             | http://34.71.57.108/api/stores/s1/products            |
+| Dashboard (Grafana, read-only, no login) | http://34.71.57.108:3001/d/blinkut                    |
+
+One Google Cloud VM (us-central1, static IP) runs the whole Compose stack. Plain HTTP, no domain. The test hook is on (`EVAL_HOOKS=true`) and the webhook secret is the brief's test value.
+
+### Test logins
+
+There are no passwords: users and their tokens come from the brief's test hook. Each call seeds the stock and creates fresh users.
+
+```bash
+curl -s http://34.71.57.108/api/eval/setup -H 'content-type: application/json' \
+  -d '{"store_id":"s1","product_id":"demo-1","stock":10,"users":2}'
+# {"users":[{"id":"…","token":"eyJ…"},{"id":"…","token":"eyJ…"}]}
+```
+
+Send a token as `Authorization: Bearer <token>` (it lasts 1 hour). `GET /api/stores/:storeId/products` and the webhook need none. A full reserve → checkout → order run is under [Try it](#try-it); use `http://34.71.57.108` in place of `localhost:8080`.
+
+## Feature status
+
+| Brief item                                 | Status                                                                                                                                                                       | Where                                                        |
+| ------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
+| M1 Services and contracts                  | Done: 6 services, OpenAPI 3.1, 11 JSON Schema event contracts checked against live data, JWT at the gateway                                                                  | `docs/openapi.json`, `docs/events/`, ARCHITECTURE.md         |
+| M2 Inventory, zero oversell                | Done: one conditional `UPDATE` per reserve; reserve, commit, release, TTL sweeper; 200-buyer concurrency test                                                                | `apps/inventory`, `test/db/reserve-concurrency.spec.ts`      |
+| M3 Checkout saga                           | Done: reserve → payment (mock: slow, failing, duplicate and late signed webhooks) → confirm; compensation, timeout, refunds; idempotent                                      | `apps/checkout`, `apps/payment-mock`, `scripts/saga-e2e.mjs` |
+| M4 Event-driven sync                       | Done: outbox, idempotent consumers, ordering per product (partitioned streams), read model within seconds, replay                                                            | `libs/shared`, `apps/catalog`                                |
+| M5 Spike protection                        | Done: token-bucket rate limit, waiting room for flash products, pool backpressure, sold-out flag, catalog cache with invalidation; catalog stays up when inventory is frozen | ARCHITECTURE.md "Spike protection"                           |
+| M6 Load test                               | Done: k6, oversell 0 in every run; small run on the deployment                                                                                                               | `load/`, [load/README.md](load/README.md)                    |
+| M7 Observability and AI ops                | Done: JSON logs with correlation IDs, RED metrics, Grafana dashboard, Loki, an MCP server answering "why did checkout errors spike?"                                         | `ops/`, `apps/ops-mcp`, `scripts/incident-demo.sh`           |
+| G1 Chaos test                              | Done: SIGKILLs Inventory mid-saga, proves recovery                                                                                                                           | `scripts/chaos-test.mjs`                                     |
+| G2 Dead-letter queue + replay              | Done                                                                                                                                                                         | `libs/shared/src/dlq-cli.ts`                                 |
+| Bonus (nearest store, restock, Kubernetes) | Not done                                                                                                                                                                     |                                                              |
+
+Known limits: plain HTTP; one VM (no redundancy); the MCP server runs on a laptop and reaches the server's Prometheus and Loki through an SSH tunnel.
+
 ## Services
 
-| Service | Role |
-| --- | --- |
-| gateway | The only public entry (`:8080`). JWT auth, correlation IDs, rate limiting, routes to the services |
-| catalog | Read model of the product list (CQRS), updated from events, cached ~2 s |
-| inventory | Source of truth for stock; reservations with a TTL; waiting room for flash products |
-| checkout | Orders and the checkout saga (reserve → pay → commit, with compensations and refunds) |
-| notification | Tells customers about confirmed and cancelled orders |
-| payment-mock | A fake payment provider: slow, sometimes failing, signed webhooks |
-| postgres, redis | Database (one schema per service) and event backbone (Redis Streams, outbox pattern) |
-| prometheus, grafana, loki, promtail | Metrics, dashboards and logs |
+| Service                             | Role                                                                                              |
+| ----------------------------------- | ------------------------------------------------------------------------------------------------- |
+| gateway                             | The only public entry (`:8080`). JWT auth, correlation IDs, rate limiting, routes to the services |
+| catalog                             | Read model of the product list (CQRS), updated from events, cached ~2 s                           |
+| inventory                           | Source of truth for stock; reservations with a TTL; waiting room for flash products               |
+| checkout                            | Orders and the checkout saga (reserve → pay → commit, with compensations and refunds)             |
+| notification                        | Tells customers about confirmed and cancelled orders                                              |
+| payment-mock                        | A fake payment provider: slow, sometimes failing, signed webhooks                                 |
+| postgres, redis                     | Database (one schema per service) and event backbone (Redis Streams, outbox pattern)              |
+| prometheus, grafana, loki, promtail | Metrics, dashboards and logs                                                                      |
 
 ## Prerequisites
 
-| Tool | Needed for | Version tested |
-| --- | --- | --- |
-| [Docker Desktop](https://docs.docker.com/get-docker/) with Compose v2 | running everything | Compose 5.8 |
-| Node.js 20+ and npm | tests and scripts only (the containers bring their own Node 24) | Node 20.20 |
-| ~8 GB RAM for Docker | the full load test (normal running needs much less) | |
+| Tool                                                                  | Needed for                                                      | Version tested |
+| --------------------------------------------------------------------- | --------------------------------------------------------------- | -------------- |
+| [Docker Desktop](https://docs.docker.com/get-docker/) with Compose v2 | running everything                                              | Compose 5.8    |
+| Node.js 20+ and npm                                                   | tests and scripts only (the containers bring their own Node 24) | Node 20.20     |
+| ~8 GB RAM for Docker                                                  | the full load test (normal running needs much less)             |                |
 
 These ports must be free (each can be changed in `.env`): 8080 gateway, 5433 Postgres, 6380 Redis, 9090 Prometheus, 3001 Grafana, 3100 Loki. k6 needs no installation: the load test runs it in Docker.
 
@@ -41,11 +80,11 @@ bash scripts/smoke.sh    # end-to-end check: prints PASS
 
 Set `EVAL_HOOKS=true` in `.env` to enable the test hook `POST /api/eval/setup`, which the smoke, load and chaos scripts use. Keep it `false` anywhere real: it creates users and stock.
 
-| URL | What |
-| --- | --- |
-| http://localhost:8080 | the API |
+| URL                   | What                                                                            |
+| --------------------- | ------------------------------------------------------------------------------- |
+| http://localhost:8080 | the API                                                                         |
 | http://localhost:3001 | Grafana dashboard "Blinkut" (read-only without login; admin password in `.env`) |
-| http://localhost:9090 | Prometheus |
+| http://localhost:9090 | Prometheus                                                                      |
 
 ### Try it
 
@@ -65,15 +104,15 @@ curl -s localhost:8080/api/orders/<order id> -H "authorization: Bearer $TOKEN"
 
 ## Tests and checks
 
-| Command | What it does |
-| --- | --- |
-| `npm test` | unit tests (no Docker needed) |
-| `npm run test:db` | integration tests against the Compose Postgres and Redis (uses a separate `blinkut_test` database and Redis db 1) |
-| `bash scripts/smoke.sh` | the running stack end to end: saga, event contracts, product list with Inventory frozen |
-| `bash scripts/load-test.sh small` / `full` | k6 flash-sale load test, then checks oversell = 0 in the database (`BROWSE_RPS=3000` to push harder) |
-| `node scripts/chaos-test.mjs` | SIGKILLs Inventory mid-saga and proves it recovers |
-| `node scripts/check-event-contracts.mjs` | validates every stored event against [docs/events](docs/events/) |
-| `bash scripts/incident-demo.sh` | breaks Inventory on purpose to try the ops MCP server |
+| Command                                    | What it does                                                                                                      |
+| ------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| `npm test`                                 | unit tests (no Docker needed)                                                                                     |
+| `npm run test:db`                          | integration tests against the Compose Postgres and Redis (uses a separate `blinkut_test` database and Redis db 1) |
+| `bash scripts/smoke.sh`                    | the running stack end to end: saga, event contracts, product list with Inventory frozen                           |
+| `bash scripts/load-test.sh small` / `full` | k6 flash-sale load test, then checks oversell = 0 in the database (`BROWSE_RPS=3000` to push harder)              |
+| `node scripts/chaos-test.mjs`              | SIGKILLs Inventory mid-saga and proves it recovers                                                                |
+| `node scripts/check-event-contracts.mjs`   | validates every stored event against [docs/events](docs/events/)                                                  |
+| `bash scripts/incident-demo.sh`            | breaks Inventory on purpose to try the ops MCP server                                                             |
 
 Dead-letter queues (catalog, inventory, checkout, notification):
 
@@ -85,54 +124,71 @@ docker compose exec catalog node dist/apps/catalog/src/dlq.js discard <group> <d
 
 Ops MCP server (Claude Code tools over Prometheus and Loki): `npm run build:ops-mcp`; it is registered in `.mcp.json` as `blinkut-ops`.
 
-## Deploying (AWS EC2)
+## Deploying
 
-One Ubuntu VM runs the same Compose stack. Only the gateway is public, on port 80 (plain HTTP: fine for a test deployment, not for real users).
+**Live deployment:** `http://34.71.57.108` (Google Cloud, us-central1), for example [http://34.71.57.108/api/stores/s1/products](http://34.71.57.108/api/stores/s1/products). The brief's test hook (`POST /api/eval/setup`) is on, and the webhook secret is the brief's test value.
 
-**In the AWS console** (once):
+One VM runs the same Compose stack as a laptop: Postgres and Redis are containers on it, so no managed database or cache is needed. Only the gateway is public, on port 80. It is plain HTTP: fine for a test deployment, not for real users (Google gives VMs no DNS name, so there is no certificate; a free name is `http://34-71-57-108.sslip.io`).
 
-1. Billing → Budgets: a $5 monthly budget with an email alert.
-2. EC2 → Launch instance: **Ubuntu 24.04**, **m7i-flex.large** (2 vCPU, 8 GB; or the largest type marked "Free tier eligible"; 1-2 GB is too small for 12 containers), **30 GB gp3**, a new key pair saved as `~/.ssh/blinkut.pem` (`chmod 400` it). Security group: SSH (22) from *My IP*, HTTP (80) from anywhere.
-3. EC2 → Elastic IPs: allocate one and associate it with the instance (the address and DNS name then survive a stop/start).
+### Google Cloud (what the live deployment uses)
 
-**Without an SSH key** (Google Cloud's or AWS's browser SSH button), on the server:
+**In the console** (once):
 
-```bash
-git clone https://github.com/<you>/<repo>.git blinkut && cd blinkut
-bash scripts/server-setup.sh                        # Docker, .env (secrets generated here), build, start, seed; prints the link
-git pull && bash scripts/server-setup.sh            # later: deploy new code
-EVAL_HOOKS=false bash scripts/server-setup.sh       # turn the test hook off after the evaluation
-sudo bash scripts/load-test.sh small                # load test on the server itself (k6 shares its CPUs)
-```
+1. Billing → Budgets & alerts: a $5 budget with an email alert. New accounts get a free-trial credit.
+2. Compute Engine → VM instances → Create instance: **e2-standard-2** (2 vCPU, 8 GB; 1-2 GB is too small for 12 containers), **Debian 13 or Ubuntu 24.04** (x86/64), **30 GB** balanced disk, Firewall: **Allow HTTP traffic** ticked.
+3. VPC network → IP addresses: on the VM's **External** address, ⋮ → **Promote to static IP address**, so the link survives a stop/start.
 
-Google Cloud: an **e2-standard-2** VM (2 vCPU, 8 GB), Ubuntu 24.04, 30 GB disk, "Allow HTTP traffic" ticked, and its external IP promoted to static (VPC network → IP addresses). The link is `http://<external-ip>/api/stores/s1/products`.
-
-**From your laptop, with an SSH key:**
+**On the VM** (the **SSH** button on the instance page opens a terminal in the browser; no key needed):
 
 ```bash
-scripts/deploy.sh <elastic-ip>                      # copies the code, then runs scripts/server-setup.sh there
-# SSH_USER=<name> scripts/deploy.sh <ip> ~/.ssh/<key>   on Google Cloud (login name from your SSH key)
-# == live: http://ec2-…compute.amazonaws.com/api/stores/s1/products
-EVAL_HOOKS=false scripts/deploy.sh <elastic-ip>     # turn the test hook off after the evaluation
-TARGET=<elastic-ip> scripts/load-test.sh small      # k6 here, oversell check on the server's database over SSH
-ssh -i ~/.ssh/blinkut.pem -L 3001:127.0.0.1:3001 -L 9090:127.0.0.1:9090 ubuntu@<elastic-ip>   # Grafana, Prometheus
+sudo apt-get update && sudo apt-get install -y git      # Google's Debian image has no git
+git clone https://github.com/<you>/blinkut-flash-sale.git && cd blinkut-flash-sale
+bash scripts/server-setup.sh     # Docker, .env (secrets generated here), build, start, seed; prints the link
 ```
 
-Secrets are generated on the server (`~/blinkut/.env`) and never leave it; `PAYMENT_WEBHOOK_SECRET` is the brief's test value. Re-running `deploy.sh` copies the code and rebuilds; it keeps `.env` and the database. The schema (`db/schema.sql`) is applied only when the Postgres volume is first created; later changes are in `db/migrations/` and are applied by hand. Back up with `pg_dump` if the data matters.
+The first run takes about 10-15 minutes on 2 vCPUs (the six app images built in ~9 minutes). The script is safe to re-run; it keeps `.env` and the database.
 
-Running several instances of a service, or managed Postgres and Redis, needs changes first (see ARCHITECTURE.md): for example, stream consumer names are fixed per service today.
+| Task                                                    | On the VM, in the repo folder                                   |
+| ------------------------------------------------------- | --------------------------------------------------------------- |
+| Deploy new code                                         | `git pull && bash scripts/server-setup.sh`                      |
+| Turn the test hook off after the evaluation             | `EVAL_HOOKS=false bash scripts/server-setup.sh`                 |
+| Small load test (k6 runs on the VM and shares its CPUs) | `sudo bash scripts/load-test.sh small`                          |
+| Status, logs                                            | `sudo docker compose ps`, `sudo docker compose logs -f gateway` |
+| Database shell                                          | `sudo docker compose exec postgres psql -U blinkut -d blinkut`  |
+
+When finished: delete the VM (this deletes the database too) **and release the static IP**, which is billed while reserved even if unused.
+
+### Google Cloud from a laptop, with an SSH key
+
+Instead of the browser SSH: create a key (`ssh-keygen -t ed25519 -f ~/.ssh/blinkut`), add `~/.ssh/blinkut.pub` to the VM (Edit → Security and access → SSH Keys; the comment at its end is the login name), then deploy from your laptop. No git is needed on the server: the code is copied with rsync. The same script works on any Ubuntu or Debian VM, for example AWS EC2 (login `ubuntu`, port 80 open in its security group).
+
+```bash
+SSH_USER=blinkut scripts/deploy.sh <ip> ~/.ssh/blinkut                    # copies the code, then runs scripts/server-setup.sh there
+SSH_USER=blinkut EVAL_HOOKS=false scripts/deploy.sh <ip> ~/.ssh/blinkut   # turn the test hook off
+SSH_USER=blinkut SSH_KEY=~/.ssh/blinkut TARGET=<ip> scripts/load-test.sh small   # k6 on your laptop, oversell check over SSH
+ssh -i ~/.ssh/blinkut -L 9090:127.0.0.1:9090 -L 3100:127.0.0.1:3100 blinkut@<ip>  # Prometheus and Loki (for the MCP server)
+```
+
+### Good to know
+
+- Secrets are generated on the server (`.env` in the repo folder) and never leave it.
+- Postgres, Redis, Prometheus and Loki listen on the server's `127.0.0.1` only. Grafana is public on the live deployment (read-only anonymous viewers; see "Public dashboard" below); by default `server-setup.sh` keeps it private too.
+- The schema (`db/schema.sql`) is applied only when the Postgres volume is first created; later changes are in `db/migrations/` and are applied by hand. Back up with `pg_dump` if the data matters.
+- App health checks allow 60 s of warm-up: on a 2-vCPU VM, eight apps starting together right after a build needed more than the original 10 s.
+- **Public dashboard:** in the server's `.env`, set `GRAFANA_PORT=3001` (instead of `127.0.0.1:3001`), run `sudo docker compose up -d grafana`, and allow TCP 3001 in the firewall (VPC network → Firewall → Create firewall rule: ingress, targets "All instances in the network", source `0.0.0.0/0`, TCP 3001). Anyone with the link then sees the metrics panels; anonymous viewers have Viewer rights only (no Explore, so no raw log search).
+- Running several instances of a service, or managed Postgres and Redis, needs changes first (see ARCHITECTURE.md): for example, stream consumer names are fixed per service today.
 
 ## Configuration
 
 `.env.example` lists every setting. Tuning knobs (defaults in brackets), set as environment variables on the service:
 
-| Variable | Service | Meaning |
-| --- | --- | --- |
-| `RATE_LIMIT_PER_SEC` [10], `RATE_LIMIT_BURST` [20] | gateway | per-user token bucket |
-| `WAITING_ROOM_RATE` [150], `WAITING_ROOM_BURST` [rate/10], `WAITING_ROOM_MAX_HOLD_MS` [1000] | inventory | flash-product admission |
-| `MAX_POOL_WAITING` [50] | inventory | shed reserves (429) when this many requests wait for a DB connection |
-| `SOLD_OUT_TTL_MS` [2000] | inventory | sold-out flag lifetime |
-| `CATALOG_CACHE_TTL_MS` [2000] | catalog | product-list cache |
+| Variable                                                                                     | Service   | Meaning                                                              |
+| -------------------------------------------------------------------------------------------- | --------- | -------------------------------------------------------------------- |
+| `RATE_LIMIT_PER_SEC` [10], `RATE_LIMIT_BURST` [20]                                           | gateway   | per-user token bucket                                                |
+| `WAITING_ROOM_RATE` [150], `WAITING_ROOM_BURST` [rate/10], `WAITING_ROOM_MAX_HOLD_MS` [1000] | inventory | flash-product admission                                              |
+| `MAX_POOL_WAITING` [50]                                                                      | inventory | shed reserves (429) when this many requests wait for a DB connection |
+| `SOLD_OUT_TTL_MS` [2000]                                                                     | inventory | sold-out flag lifetime                                               |
+| `CATALOG_CACHE_TTL_MS` [2000]                                                                | catalog   | product-list cache                                                   |
 
 ## Project layout
 
@@ -146,3 +202,17 @@ ops/         Prometheus, Grafana, Loki, Promtail config
 scripts/     smoke, load, chaos, contract checks
 test/        unit tests; test/db: integration tests
 ```
+
+## AI usage log
+
+This project was built with **Claude Code** (Anthropic's coding agent) as a pair programmer, in a learning setup fixed in `CLAUDE.md`: the agent explains each concept and proposes a plan; the author approves it; then the agent writes a failing test, implements about 150 lines, verifies, and quizzes the author.
+
+| Area           | What the AI did                                                                                                             | What the author did                                                                                                               |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| Design         | Proposed the architecture (services, outbox, Redis Streams, saga, spike protection) and wrote ARCHITECTURE.md               | Chose NestJS; approved or changed each decision (e.g. sweepers with `SKIP LOCKED`, Checkout calling the provider, no HTTPS proxy) |
+| Code and tests | Wrote the services, shared libraries, SQL, unit and integration tests (test first), the k6 script, chaos test and contracts | Reviewed plans, answered concept quizzes, approved every new library                                                              |
+| Verification   | Ran the suites, targeted mutations, smoke, load and chaos tests; reported failures and flaky tests as found                 | Decided when to stop tuning and what to ship                                                                                      |
+| Deployment     | Wrote `server-setup.sh`, `deploy.sh` and these docs                                                                         | Created the cloud VM, ran the setup on it, published the repo                                                                     |
+| Runtime AI     | `apps/ops-mcp`: an MCP server that lets an AI assistant answer incident questions from Prometheus metrics and Loki logs     |                                                                                                                                   |
+
+Problems found along the way (and their fixes) are listed in [load/README.md](load/README.md) under "What the load test found".

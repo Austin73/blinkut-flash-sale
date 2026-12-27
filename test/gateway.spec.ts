@@ -129,6 +129,21 @@ describe("gateway routing", () => {
     expect(res.body.body).toBe(raw);
   });
 
+  it("GET / is a public index of the endpoints and docs (the deployment's link must not show an error)", async () => {
+    const res = await request(app.getHttpServer()).get("/").expect(200).expect("content-type", /json/);
+    expect(res.body.service).toBe("Blinkut Flash Sale API"); // the gateway itself, not a proxied upstream
+    expect(res.body.endpoints.map((e: { method: string; path: string }) => `${e.method} ${e.path}`)).toEqual([
+      "GET /api/stores/:storeId/products",
+      "POST /api/cart/reserve",
+      "POST /api/checkout",
+      "GET /api/orders/:id",
+      "POST /api/payments/webhook",
+      "POST /api/eval/setup",
+    ]);
+    expect(res.body.eval_hooks).toBe(false); // EVAL_HOOKS is unset in this test
+    expect(res.body.docs).toEqual(expect.objectContaining({ openapi: "docs/openapi.json", events: "docs/events/" }));
+  });
+
   it("returns 404 for an unknown /api path", async () => {
     await request(app.getHttpServer()).get("/api/nope").expect(404);
   });
