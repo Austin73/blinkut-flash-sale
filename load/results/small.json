@@ -1,31 +1,47 @@
-{ "mode": "small", "at": "2026-12-26T17:29:06Z",
+{
+  "mode": "small",
+  "at": "2026-12-27T15:35:03Z",
+  "where": "deployment: Google Cloud VM e2-standard-4 (4 vCPU, 16 GB), us-central1, http://34.71.57.108; k6 on the same VM (sudo bash scripts/load-test.sh small)",
+  "note": "Assembled from that run's console output: k6 printed this summary but could not write k6-summary.json (permission bug in load-test.sh, since fixed with docker run --user). The db block is the script's own database check from the same run.",
   "k6": {
-  "product": "load-1798306081",
-  "users": 300,
-  "stock": 100,
-  "browse_rps_target": 300,
-  "requests": 7162,
-  "rps_whole_run": 117,
-  "rps_browse": 300,
-  "reserve_requests": 341,
-  "error_rate": 0,
-  "p95_ms": {
-    "products": 32,
-    "reserve": 939,
-    "checkout": 61,
-    "order": 5,
-    "time_to_answer": 2019
+    "product": "load-1798385636",
+    "users": 300,
+    "stock": 100,
+    "browse_rps_target": 300,
+    "requests": 6909,
+    "rps_whole_run": 109,
+    "rps_browse": 280,
+    "reserve_requests": 328,
+    "error_rate": 0,
+    "p95_ms": {
+      "products": 4082,
+      "reserve": 1259,
+      "checkout": 1349,
+      "order": 211,
+      "time_to_answer": 2347
+    },
+    "reserve_429": 28,
+    "buyers": {
+      "confirmed": 79,
+      "cancelled": 21,
+      "sold_out": 200,
+      "gave_up": 0,
+      "not_final": 0,
+      "error": 0
+    },
+    "thresholds_ok": false,
+    "thresholds_breached": [
+      "http_req_duration{name:checkout}",
+      "http_req_duration{name:products}"
+    ]
   },
-  "reserve_429": 41,
-  "buyers": {
-    "confirmed": 88,
-    "cancelled": 23,
-    "sold_out": 189,
-    "gave_up": 0,
-    "not_final": 0,
-    "error": 0
-  },
-  "thresholds_ok": true
-},
-  "db": { "stock": 100, "available": 12, "held": 0, "committed": 88,
-          "confirmed_orders": 88, "oversell": 0, "books_balance": true } }
+  "db": {
+    "stock": 100,
+    "available": 21,
+    "held": 0,
+    "committed": 79,
+    "confirmed_orders": 79,
+    "oversell": 0,
+    "books_balance": true
+  }
+}
