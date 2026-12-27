@@ -33,9 +33,9 @@ Result file: [results/small.json](results/small.json). Database check after the 
 
 **Thresholds breached:** p95 of the product list (4.1 s against 32 ms on the laptop) and of checkout (1.3 s). Correctness held; latency did not. The VM has 2 physical cores shared by k6, six Node services, Postgres, Redis and the log pipeline, against 18 on the laptop.
 
-## Results (2026-12-26, one laptop: Docker Desktop, 18 CPUs, 8 GB; k6 shares the machine)
+## Results (2026-12-26, 18 CPUs, 8 GB; k6 shares the machine)
 
-Result files: `results/laptop-small.json`, `results/laptop-full.json`, `results/laptop-full-3000rps.json`.
+Result files: `results/small.json`, `results/full.json`, `results/full-3000rps.json`.
 
 After the waiting-room smoothing (server-side hold up to 1 s, burst 100 ms, rate 150/s, sold-out re-check after the hold, jittered overload Retry-After).
 
