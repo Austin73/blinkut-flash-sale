@@ -21,6 +21,7 @@ if [ -n "${TARGET:-}" ]; then
   db() { "${SSH[@]}" "cd blinkut && sudo docker compose exec -T postgres sh -c 'psql -U \"\$POSTGRES_USER\" -d blinkut -tA'" <<<"$1"; }
 else
   GATEWAY_PORT=${GATEWAY_PORT:-$(grep -s '^GATEWAY_PORT=' .env | cut -d= -f2)} # 80 on a server set up by server-setup.sh
+  GATEWAY_PORT=${GATEWAY_PORT##*:} # "127.0.0.1:8080" (gateway behind Caddy) -> 8080
   G="http://localhost:${GATEWAY_PORT:-8080}"; K6_NET=(--network "$(basename "$PWD")_default"); K6_GATEWAY=http://gateway:3000
   db() { docker compose exec -T postgres sh -c 'psql -U "$POSTGRES_USER" -d blinkut -tA' <<<"$1"; }
 fi

@@ -11,23 +11,23 @@ A backend that sells a festival flash sale (20 hot products, 50,000 units, a spi
 
 | What                                     | Link                                                  |
 | ---------------------------------------- | ----------------------------------------------------- |
-| API (base URL)                           | **http://34.71.57.108** (`GET /` lists the endpoints) |
-| Product list                             | http://34.71.57.108/api/stores/s1/products            |
+| API (base URL)                           | **https://34-71-57-108.sslip.io** (`GET /` lists the endpoints); plain `http://34.71.57.108` also works |
+| Product list                             | https://34-71-57-108.sslip.io/api/stores/s1/products  |
 | Dashboard (Grafana, read-only, no login) | http://34.71.57.108:3001/d/blinkut                    |
 
-One Google Cloud VM (us-central1, static IP) runs the whole Compose stack. Plain HTTP, no domain. The test hook is on (`EVAL_HOOKS=true`) and the webhook secret is the brief's test value.
+One Google Cloud VM (us-central1, static IP) runs the whole Compose stack, with **Caddy** in front of the gateway for HTTPS (a Let's Encrypt certificate for the free `sslip.io` name; no domain bought). The test hook is on (`EVAL_HOOKS=true`) and the webhook secret is the brief's test value.
 
 ### Test logins
 
 There are no passwords: users and their tokens come from the brief's test hook. Each call seeds the stock and creates fresh users.
 
 ```bash
-curl -s http://34.71.57.108/api/eval/setup -H 'content-type: application/json' \
+curl -s https://34-71-57-108.sslip.io/api/eval/setup -H 'content-type: application/json' \
   -d '{"store_id":"s1","product_id":"demo-1","stock":10,"users":2}'
 # {"users":[{"id":"…","token":"eyJ…"},{"id":"…","token":"eyJ…"}]}
 ```
 
-Send a token as `Authorization: Bearer <token>` (it lasts 1 hour). `GET /api/stores/:storeId/products` and the webhook need none. A full reserve → checkout → order run is under [Try it](#try-it); use `http://34.71.57.108` in place of `localhost:8080`.
+Send a token as `Authorization: Bearer <token>` (it lasts 1 hour). `GET /api/stores/:storeId/products` and the webhook need none. A full reserve → checkout → order run is under [Try it](#try-it); use `https://34-71-57-108.sslip.io` in place of `localhost:8080`.
 
 ## Feature status
 
@@ -44,7 +44,7 @@ Send a token as `Authorization: Bearer <token>` (it lasts 1 hour). `GET /api/sto
 | G2 Dead-letter queue + replay              | Done                                                                                                                                                                                                                                                                                                                                  | `libs/shared/src/dlq-cli.ts`                                 |
 | Bonus (nearest store, restock, Kubernetes) | Not done                                                                                                                                                                                                                                                                                                                              |                                                              |
 
-Known limits: plain HTTP; one VM (no redundancy); the MCP server runs on a laptop and reaches the server's Prometheus and Loki through an SSH tunnel.
+Known limits: Grafana is served over plain HTTP (port 3001); one VM (no redundancy); the MCP server runs on a laptop and reaches the server's Prometheus and Loki through an SSH tunnel.
 
 ## Services
 
@@ -126,16 +126,16 @@ Ops MCP server (Claude Code tools over Prometheus and Loki): `npm run build:ops-
 
 ## Deploying
 
-**Live deployment:** `http://34.71.57.108` (Google Cloud, us-central1), for example [http://34.71.57.108/api/stores/s1/products](http://34.71.57.108/api/stores/s1/products). The brief's test hook (`POST /api/eval/setup`) is on, and the webhook secret is the brief's test value.
+**Live deployment:** `https://34-71-57-108.sslip.io` (Google Cloud, us-central1), for example [https://34-71-57-108.sslip.io/api/stores/s1/products](https://34-71-57-108.sslip.io/api/stores/s1/products); `http://34.71.57.108` serves the same API. The brief's test hook (`POST /api/eval/setup`) is on, and the webhook secret is the brief's test value.
 
-One VM runs the same Compose stack as a laptop: Postgres and Redis are containers on it, so no managed database or cache is needed. Only the gateway is public, on port 80. It is plain HTTP: fine for a test deployment, not for real users (Google gives VMs no DNS name, so there is no certificate; a free name is `http://34-71-57-108.sslip.io`).
+One VM runs the same Compose stack as a laptop: Postgres and Redis are containers on it, so no managed database or cache is needed. Public: **Caddy** on ports 80 and 443 (HTTPS, see below), which forwards to the gateway on the VM's `127.0.0.1:8080`; and Grafana on 3001.
 
 ### Google Cloud (what the live deployment uses)
 
 **In the console** (once):
 
 1. Billing → Budgets & alerts: a $5 budget with an email alert. New accounts get a free-trial credit.
-2. Compute Engine → VM instances → Create instance: **e2-standard-2** (2 vCPU, 8 GB; 1-2 GB is too small for 12 containers), **Debian 13 or Ubuntu 24.04** (x86/64), **30 GB** balanced disk, Firewall: **Allow HTTP traffic** ticked.
+2. Compute Engine → VM instances → Create instance: **e2-standard-4** (4 vCPU, 16 GB: what the live VM uses; e2-standard-2 with 8 GB is the minimum, and 1-4 GB shared-core types freeze during the build), **Debian 13 or Ubuntu 24.04** (x86/64), **30 GB** balanced disk, Firewall: **Allow HTTP traffic** and **Allow HTTPS traffic** ticked.
 3. VPC network → IP addresses: on the VM's **External** address, ⋮ → **Promote to static IP address**, so the link survives a stop/start.
 
 **On the VM** (the **SSH** button on the instance page opens a terminal in the browser; no key needed):
@@ -153,10 +153,30 @@ The first run takes about 10-15 minutes on 2 vCPUs (the six app images built in 
 | Deploy new code                                         | `git pull && bash scripts/server-setup.sh`                      |
 | Turn the test hook off after the evaluation             | `EVAL_HOOKS=false bash scripts/server-setup.sh`                 |
 | Small load test (k6 runs on the VM and shares its CPUs) | `sudo bash scripts/load-test.sh small`                          |
+| Caddy (HTTPS) logs, restart | `sudo docker logs caddy`, `sudo docker restart caddy` |
 | Status, logs                                            | `sudo docker compose ps`, `sudo docker compose logs -f gateway` |
 | Database shell                                          | `sudo docker compose exec postgres psql -U blinkut -d blinkut`  |
 
 When finished: delete the VM (this deletes the database too) **and release the static IP**, which is billed while reserved even if unused.
+
+### HTTPS with Caddy
+
+Google gives VMs no DNS name, so the free `sslip.io` service supplies one: `34-71-57-108.sslip.io` resolves to `34.71.57.108`, and Caddy gets a Let's Encrypt certificate for it automatically (and renews it). On the live VM:
+
+1. VM → Edit → Firewall: tick **Allow HTTPS traffic** → Save (port 443).
+2. In the repo folder:
+
+```bash
+sed -i 's/^GATEWAY_PORT=.*/GATEWAY_PORT=127.0.0.1:8080/' .env   # gateway off port 80, reachable only through Caddy
+sudo docker compose up -d gateway
+cp ops/caddy/Caddyfile ~/Caddyfile                               # HTTPS for the sslip.io name; plain HTTP for the IP
+sudo docker run -d --name caddy --restart unless-stopped --network host \
+  -v ~/Caddyfile:/etc/caddy/Caddyfile:ro -v caddy_data:/data caddy:2
+```
+
+3. After a minute, `https://34-71-57-108.sslip.io` shows the API index. `http://34-71-57-108.sslip.io` redirects to HTTPS; `http://34.71.57.108` keeps working over HTTP.
+
+Caddy runs as its own container, outside Compose, and restarts with the VM. For another IP, change the two names in `ops/caddy/Caddyfile`. `server-setup.sh` and `load-test.sh` read the gateway's port from `.env`, so they work with or without Caddy.
 
 ### Google Cloud from a laptop, with an SSH key
 
@@ -202,16 +222,16 @@ ops/         Prometheus, Grafana, Loki, Promtail config
 scripts/     smoke, load, chaos, contract checks
 test/        unit tests; test/db: integration tests
 ```
+
 ## AI usage log
 
-This project was built with **Claude Code** (Anthropic's coding agent) as a pair programmer, in a learning setup fixed in `CLAUDE.md`: the agent explains each concept and proposes a plan; the author approves it; then the agent writes a failing test, implements about 150 lines, verifies, and quizzes the author.
+Built with Claude Code as a pair programmer.
 
-| Area           | What the AI did                                                                                                             | What the author did                                                                                                               |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| Design         | Proposed the architecture (services, outbox, Redis Streams, saga, spike protection) and wrote ARCHITECTURE.md               | Chose NestJS; approved or changed each decision (e.g. sweepers with `SKIP LOCKED`, Checkout calling the provider, no HTTPS proxy) |
-| Code and tests | Wrote the services, shared libraries, SQL, unit and integration tests (test first), the k6 script, chaos test and contracts | Reviewed plans, answered concept quizzes, approved every new library                                                              |
-| Verification   | Ran the suites, targeted mutations, smoke, load and chaos tests; reported failures and flaky tests as found                 | Decided when to stop tuning and what to ship                                                                                      |
-| Deployment     | Wrote `server-setup.sh`, `deploy.sh` and these docs                                                                         | Created the cloud VM, ran the setup on it, published the repo                                                                     |
-| Runtime AI     | `apps/ops-mcp`: an MCP server that lets an AI assistant answer incident questions from Prometheus metrics and Loki logs     |                                                                                                                                   |
+| Area           | AI                                                    | Me                                            |
+| -------------- | ----------------------------------------------------- | --------------------------------------------- |
+| Design         | Proposed the architecture and drafted ARCHITECTURE.md | Chose NestJS, reviewed and approved decisions |
+| Code and tests | Wrote services, SQL, tests, k6 and chaos scripts      | Reviewed plans                                |
+| Verification   | Ran tests, load and chaos runs                        | Decided what to ship                          |
+| Deployment     | Wrote setup scripts and docs                          | Created the VM, deployed, published the       |
 
 Problems found along the way (and their fixes) are listed in [load/README.md](load/README.md) under "What the load test found".
