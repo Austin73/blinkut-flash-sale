@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://blinkut.example/events/product.upserted.schema.json",
+  "title": "product.upserted",
+  "description": "A product was created or replaced at a store (seed, eval hook). Written before the stock.changed of the same transaction, same key.",
+  "x-producer": "Inventory",
+  "x-consumers": "Catalog",
+  "x-key": "store_id:product_id",
+  "x-version": 1,
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "store_id",
+    "product_id",
+    "name",
+    "price_paise"
+  ],
+  "properties": {
+    "store_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Dark store id"
+    },
+    "product_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Product id within the store"
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Display name"
+    },
+    "price_paise": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Current price (integer paise)"
+    },
+    "is_flash": {
+      "type": "boolean",
+      "description": "Flash-sale product (waiting room applies). Added in step 6; older events lack it: read as false."
+    }
+  }
+}

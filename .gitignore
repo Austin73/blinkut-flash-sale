@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.env
+
+# load test: eval tokens (deleted after each run; ignored in case a run is killed)
+load/results/users.json
+load/results/k6-summary.json
+
+# personal Claude Code settings
+.claude/settings.local.json

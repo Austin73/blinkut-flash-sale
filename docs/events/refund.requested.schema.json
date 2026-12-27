@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://blinkut.example/events/refund.requested.schema.json",
+  "title": "refund.requested",
+  "description": "Money was taken for an order that will not complete; the refund requester asks the provider to refund (Idempotency-Key = order_id).",
+  "x-producer": "Checkout",
+  "x-consumers": "Checkout (refund requester)",
+  "x-key": "order_id",
+  "x-version": 1,
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "order_id",
+    "amount_paise"
+  ],
+  "properties": {
+    "order_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Order"
+    },
+    "amount_paise": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Amount to refund (integer paise)"
+    },
+    "payment_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Provider payment id, when known"
+    }
+  }
+}

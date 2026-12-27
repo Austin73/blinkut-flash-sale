@@ -1,0 +1,31 @@
+{ "mode": "full", "at": "2026-12-26T17:37:29Z",
+  "k6": {
+  "product": "load-1798306567",
+  "users": 3000,
+  "stock": 1000,
+  "browse_rps_target": 1500,
+  "requests": 106801,
+  "rps_whole_run": 1372,
+  "rps_browse": 1486,
+  "reserve_requests": 6429,
+  "error_rate": 0,
+  "p95_ms": {
+    "products": 205,
+    "reserve": 583,
+    "checkout": 460,
+    "order": 263,
+    "time_to_answer": 17008
+  },
+  "reserve_429": 3429,
+  "buyers": {
+    "confirmed": 935,
+    "cancelled": 300,
+    "sold_out": 1765,
+    "gave_up": 0,
+    "not_final": 0,
+    "error": 0
+  },
+  "thresholds_ok": true
+},
+  "db": { "stock": 1000, "available": 65, "held": 0, "committed": 935,
+          "confirmed_orders": 935, "oversell": 0, "books_balance": true } }

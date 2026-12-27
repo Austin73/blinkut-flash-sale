@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://blinkut.example/events/stock.changed.schema.json",
+  "title": "stock.changed",
+  "description": "Absolute stock after a change (reserve, release, expiry, upsert). Consumers keep the highest stock_version: late or repeated events never move stock backwards.",
+  "x-producer": "Inventory",
+  "x-consumers": "Catalog",
+  "x-key": "store_id:product_id",
+  "x-version": 1,
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "store_id",
+    "product_id",
+    "available",
+    "stock_version"
+  ],
+  "properties": {
+    "store_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Dark store id"
+    },
+    "product_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Product id within the store"
+    },
+    "available": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Units available to reserve"
+    },
+    "stock_version": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Increases with every change to this row"
+    }
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "blinkut-ops": {
+      "command": "node",
+      "args": ["dist/apps/ops-mcp/src/main.js"],
+      "env": { "PROMETHEUS_URL": "http://localhost:9090", "LOKI_URL": "http://localhost:3100" }
+    }
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://blinkut.example/events/order.created.schema.json",
+  "title": "order.created",
+  "description": "An order awaits payment. The payment requester asks the provider to charge it (Idempotency-Key = order_id).",
+  "x-producer": "Checkout",
+  "x-consumers": "Checkout (payment requester)",
+  "x-key": "order_id",
+  "x-version": 1,
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "order_id",
+    "user_id",
+    "reservation_id",
+    "amount_paise",
+    "payment_due_at"
+  ],
+  "properties": {
+    "order_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Order"
+    },
+    "user_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Buyer"
+    },
+    "reservation_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Held reservation"
+    },
+    "amount_paise": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Amount to charge (integer paise)"
+    },
+    "payment_due_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Deadline; after it the order is cancelled"
+    }
+  }
+}

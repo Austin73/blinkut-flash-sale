@@ -1,0 +1,38 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://blinkut.example/events/reservation.commit_rejected.schema.json",
+  "title": "reservation.commit_rejected",
+  "description": "Payment succeeded but the hold could not be committed; Checkout cancels and refunds.",
+  "x-producer": "Inventory",
+  "x-consumers": "Checkout (saga results)",
+  "x-key": "order_id",
+  "x-version": 1,
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "order_id",
+    "reservation_id",
+    "reason"
+  ],
+  "properties": {
+    "order_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Order"
+    },
+    "reservation_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Reservation"
+    },
+    "reason": {
+      "type": "string",
+      "enum": [
+        "not_held",
+        "not_found",
+        "owner_mismatch"
+      ],
+      "description": "not_held: released or expired and swept; not_found; owner_mismatch: another user's reservation"
+    }
+  }
+}

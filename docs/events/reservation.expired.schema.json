@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://blinkut.example/events/reservation.expired.schema.json",
+  "title": "reservation.expired",
+  "description": "A hold passed its TTL and the sweeper returned its units (a stock.changed follows in the same transaction).",
+  "x-producer": "Inventory",
+  "x-consumers": "(none)",
+  "x-key": "store_id:product_id",
+  "x-version": 1,
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "reservation_id"
+  ],
+  "properties": {
+    "reservation_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "The expired reservation"
+    }
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://blinkut.example/events/reservation.committed.schema.json",
+  "title": "reservation.committed",
+  "description": "Payment succeeded and the held units are now sold.",
+  "x-producer": "Inventory",
+  "x-consumers": "Checkout (saga results)",
+  "x-key": "order_id",
+  "x-version": 1,
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "order_id",
+    "reservation_id"
+  ],
+  "properties": {
+    "order_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Order"
+    },
+    "reservation_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Reservation"
+    }
+  }
+}

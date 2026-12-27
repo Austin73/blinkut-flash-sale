@@ -1,0 +1,53 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://blinkut.example/events/envelope.schema.json",
+  "title": "Event envelope",
+  "description": "Every stream entry has one field, event, holding this JSON. Streams: <producer>.events.<partition>, partition = hash(key) % 8. Delivery is at least once: consumers dedupe on event_id.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "event_id",
+    "type",
+    "version",
+    "occurred_at",
+    "correlation_id",
+    "key",
+    "payload"
+  ],
+  "properties": {
+    "event_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Unique per event; the dedupe key"
+    },
+    "type": {
+      "type": "string",
+      "minLength": 1,
+      "description": "One of the event types in this folder"
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Schema version of this type (1 for all today). Adding optional fields keeps the version; removing or changing a field needs a new one."
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the producing transaction wrote it"
+    },
+    "correlation_id": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Request or saga trace id, carried into every log line"
+    },
+    "key": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Ordering key: events with the same key stay in order (one partition)"
+    },
+    "payload": {
+      "type": "object",
+      "description": "Validated by <type>.schema.json"
+    }
+  }
+}

@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://blinkut.example/events/reservation.released.schema.json",
+  "title": "reservation.released",
+  "description": "A cancelled order's hold was released and its units returned (a stock.changed follows).",
+  "x-producer": "Inventory",
+  "x-consumers": "(none)",
+  "x-key": "order_id",
+  "x-version": 1,
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "order_id",
+    "reservation_id"
+  ],
+  "properties": {
+    "order_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Order"
+    },
+    "reservation_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Reservation"
+    }
+  }
+}

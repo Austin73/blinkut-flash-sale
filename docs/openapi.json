@@ -1,0 +1,1196 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Blinkut Flash Sale API",
+    "version": "1.0.0",
+    "description": "Public API, served by the gateway (http://localhost:8080 locally). The gateway checks the JWT and passes X-User-Id to the services, limits each user (token bucket, 429 + Retry-After), and answers 502 when a service is down or 504 when it is too slow (not repeated per operation). Money is integer paise. Every response carries X-Correlation-Id. Events between services: docs/events/README.md."
+  },
+  "servers": [
+    {
+      "url": "http://localhost:8080"
+    }
+  ],
+  "components": {
+    "securitySchemes": {
+      "bearer": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT",
+        "description": "HS256, `sub` = user id. Get test tokens from POST /api/eval/setup."
+      }
+    }
+  },
+  "paths": {
+    "/api/stores/{storeId}/products": {
+      "get": {
+        "summary": "Product list of a store (read model, cached ~2 s)",
+        "operationId": "listProducts",
+        "security": [],
+        "description": "Served by Catalog from its own read model: stays up when Inventory is slow or down.",
+        "parameters": [
+          {
+            "name": "storeId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Correlation-Id",
+            "in": "header",
+            "required": false,
+            "description": "Trace id (1-64 of [A-Za-z0-9._:-]); generated if absent or invalid, echoed back",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sorted by name; [] for an unknown store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "product_id",
+                      "name",
+                      "price_paise",
+                      "is_flash",
+                      "available"
+                    ],
+                    "properties": {
+                      "product_id": {
+                        "type": "string"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "price_paise": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "is_flash": {
+                        "type": "boolean"
+                      },
+                      "available": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "description": "From the read model: may lag stock by a few seconds"
+                      }
+                    }
+                  }
+                },
+                "example": [
+                  {
+                    "product_id": "p1",
+                    "name": "Diya set",
+                    "price_paise": 9900,
+                    "is_flash": true,
+                    "available": 40
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/cart/reserve": {
+      "post": {
+        "summary": "Hold stock for a few minutes",
+        "operationId": "reserve",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "description": "Zero oversell: one conditional UPDATE decides. Flash products pass a waiting room first (FIFO tickets; retries keep their place).",
+        "parameters": [
+          {
+            "name": "X-Correlation-Id",
+            "in": "header",
+            "required": false,
+            "description": "Trace id (1-64 of [A-Za-z0-9._:-]); generated if absent or invalid, echoed back",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "store_id",
+                  "product_id",
+                  "qty"
+                ],
+                "properties": {
+                  "store_id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "product_id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "qty": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10
+                  }
+                }
+              },
+              "example": {
+                "store_id": "s1",
+                "product_id": "p1",
+                "qty": 1
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Held until expires (RESERVATION_TTL_SECONDS, default 120 s)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "reservation_id"
+                  ],
+                  "properties": {
+                    "reservation_id": {
+                      "type": "string",
+                      "format": "uuid"
+                    }
+                  }
+                },
+                "example": {
+                  "reservation_id": "3d3ded78-1293-4005-bb9b-60abda435931"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad body (qty must be an integer 1-10)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "Nest error body",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "statusCode": 400,
+                  "message": "qty must be an integer from 1 to 10",
+                  "error": "Bad Request"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "Nest error body",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Product not stocked at this store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "Nest error body",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "statusCode": 404,
+                  "message": "product not stocked at this store",
+                  "error": "Not Found"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Sold out (or not enough for this qty)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "Nest error body",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "statusCode": 409,
+                  "message": "sold out",
+                  "error": "Conflict"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Shed: rate limited (gateway), waiting room (flash products, with your position), or overloaded (database pool busy). Retry after Retry-After.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "error"
+                  ],
+                  "properties": {
+                    "error": {
+                      "type": "string",
+                      "enum": [
+                        "rate_limited",
+                        "waiting_room",
+                        "overloaded"
+                      ]
+                    },
+                    "position": {
+                      "type": "integer",
+                      "minimum": 1
+                    }
+                  }
+                },
+                "example": {
+                  "error": "waiting_room",
+                  "position": 42
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/checkout": {
+      "post": {
+        "summary": "Create the order for a reservation and start payment",
+        "operationId": "checkout",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "description": "Idempotent: a retry with the same Idempotency-Key returns the stored response. Then poll GET /api/orders/{id} until CONFIRMED or CANCELLED (payment is asynchronous: the provider answers by webhook; unpaid orders are cancelled after PAYMENT_TIMEOUT_SECONDS, default 60).",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "description": "1-128 of [A-Za-z0-9._:-], chosen by the client per checkout attempt",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Correlation-Id",
+            "in": "header",
+            "required": false,
+            "description": "Trace id (1-64 of [A-Za-z0-9._:-]); generated if absent or invalid, echoed back",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "reservation_id"
+                ],
+                "properties": {
+                  "reservation_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                }
+              },
+              "example": {
+                "reservation_id": "3d3ded78-1293-4005-bb9b-60abda435931"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Order created (or the stored response of an earlier identical request)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "id",
+                    "status",
+                    "amount_paise",
+                    "payment_due_at"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "PENDING_PAYMENT"
+                      ]
+                    },
+                    "amount_paise": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "payment_due_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                },
+                "example": {
+                  "id": "3d3ded78-1293-4005-bb9b-60abda435931",
+                  "status": "PENDING_PAYMENT",
+                  "amount_paise": 19800,
+                  "payment_due_at": "2026-12-26T20:04:00.000Z"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing or invalid Idempotency-Key, or reservation_id not a UUID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "Nest error body",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "statusCode": 400,
+                  "message": "reservation_id must be a UUID",
+                  "error": "Bad Request"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "Nest error body",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Reservation unknown or not yours",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "Nest error body",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "statusCode": 404,
+                  "message": "reservation not found",
+                  "error": "Not Found"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Reservation expired or no longer held, or it already has an order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "Nest error body",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "statusCode": 409,
+                  "message": "reservation expired or no longer held",
+                  "error": "Conflict"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Same Idempotency-Key with a different body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "Nest error body",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited by the gateway (per user token bucket)",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "position": {
+                      "type": "integer"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "rate_limited"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Inventory unavailable: nothing was stored, retry with the same key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "Nest error body",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "statusCode": 503,
+                  "message": "inventory unavailable, retry",
+                  "error": "Service Unavailable"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/orders/{id}": {
+      "get": {
+        "summary": "Order status (your own orders only)",
+        "operationId": "getOrder",
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-Correlation-Id",
+            "in": "header",
+            "required": false,
+            "description": "Trace id (1-64 of [A-Za-z0-9._:-]); generated if absent or invalid, echoed back",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Current state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "id",
+                    "status",
+                    "amount_paise",
+                    "payment_due_at",
+                    "created_at",
+                    "updated_at"
+                  ],
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "PENDING_PAYMENT",
+                        "CONFIRMING",
+                        "CONFIRMED",
+                        "CANCELLED"
+                      ]
+                    },
+                    "amount_paise": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "refund_status": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "enum": [
+                        "REQUESTED",
+                        "DONE",
+                        null
+                      ],
+                      "description": "Set when a payment arrived for an order that will not complete"
+                    },
+                    "payment_due_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "created_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "updated_at": {
+                      "type": "string",
+                      "format": "date-time"
+                    }
+                  }
+                },
+                "example": {
+                  "id": "3d3ded78-1293-4005-bb9b-60abda435931",
+                  "status": "CONFIRMED",
+                  "amount_paise": 19800,
+                  "refund_status": null,
+                  "payment_due_at": "2026-12-26T20:04:00.000Z",
+                  "created_at": "2026-12-26T20:03:00.000Z",
+                  "updated_at": "2026-12-26T20:03:02.500Z"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "id is not a UUID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "Nest error body",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "statusCode": 400,
+                  "message": "id must be a UUID",
+                  "error": "Bad Request"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or invalid token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "Nest error body",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such order for this user (someone else's order is also 404)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "Nest error body",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "statusCode": 404,
+                  "message": "order not found",
+                  "error": "Not Found"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Rate limited by the gateway (per user token bucket)",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    },
+                    "position": {
+                      "type": "integer"
+                    }
+                  }
+                },
+                "example": {
+                  "error": "rate_limited"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/payments/webhook": {
+      "post": {
+        "summary": "Payment provider callback (signed, no JWT)",
+        "operationId": "paymentWebhook",
+        "security": [],
+        "description": "Verified over the raw body: X-Signature = t=<unix seconds>,v1=<hex HMAC-SHA256(secret, \"<t>.<raw body>\")>, timestamp within 300 s. Duplicates (same event_id) are accepted and ignored. A success for a cancelled order triggers exactly one refund.",
+        "parameters": [
+          {
+            "name": "X-Signature",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^t=\\d+,v1=[0-9a-f]{64}$"
+            }
+          },
+          {
+            "name": "X-Correlation-Id",
+            "in": "header",
+            "required": false,
+            "description": "Trace id (1-64 of [A-Za-z0-9._:-]); generated if absent or invalid, echoed back",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "event_id",
+                  "type",
+                  "order_id"
+                ],
+                "properties": {
+                  "event_id": {
+                    "type": "string",
+                    "description": "Same on every retry of one event: the dedupe key"
+                  },
+                  "type": {
+                    "type": "string",
+                    "enum": [
+                      "payment.succeeded",
+                      "payment.failed",
+                      "refund.succeeded"
+                    ]
+                  },
+                  "order_id": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "payment_id": {
+                    "type": "string"
+                  },
+                  "refund_id": {
+                    "type": "string"
+                  },
+                  "amount_paise": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                }
+              },
+              "example": {
+                "event_id": "evt_1",
+                "type": "payment.succeeded",
+                "order_id": "3d3ded78-1293-4005-bb9b-60abda435931",
+                "payment_id": "pay_1",
+                "amount_paise": 19800
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Accepted (also for a duplicate)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "received": {
+                      "type": "boolean"
+                    }
+                  }
+                },
+                "example": {
+                  "received": true
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Body is not JSON or misses event_id, type or order_id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "Nest error body",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Bad signature or timestamp outside 300 s",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "Nest error body",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "example": {
+                  "statusCode": 401,
+                  "message": "bad signature",
+                  "error": "Unauthorized"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "Nest error body",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Amount differs from the order's amount",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "Nest error body",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/eval/setup": {
+      "post": {
+        "summary": "Test hook: seed stock and get user tokens",
+        "operationId": "evalSetup",
+        "security": [],
+        "description": "Only when EVAL_HOOKS=true (404 otherwise). Replaces the product's stock (cancelling its holds) and marks it a flash product.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "store_id",
+                  "product_id",
+                  "stock",
+                  "users"
+                ],
+                "properties": {
+                  "store_id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "product_id": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "stock": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 1000000
+                  },
+                  "users": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 10000
+                  }
+                }
+              },
+              "example": {
+                "store_id": "s1",
+                "product_id": "p1",
+                "stock": 100,
+                "users": 3
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Seeded; one token per user (valid 1 h)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "users"
+                  ],
+                  "properties": {
+                    "users": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "token"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "token": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "example": {
+                  "users": [
+                    {
+                      "id": "eval-1",
+                      "token": "eyJhbGciOiJIUzI1NiJ9.e30.x"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "Nest error body",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Test hooks disabled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "Nest error body",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Body over 10 kB",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "Nest error body",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Inventory could not seed the stock",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "description": "Nest error body",
+                  "properties": {
+                    "statusCode": {
+                      "type": "integer"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}
